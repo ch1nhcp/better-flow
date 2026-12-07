@@ -26,11 +26,15 @@ const fontFiles = [
   ],
 ] as const;
 
+let hasMissingFont = false;
 for (const [family, url] of fontFiles) {
-  if (!GlobalFonts.registerFromPath(fileURLToPath(url), family)) {
-    throw new Error('Roadmap export font could not be loaded.');
+  try {
+    if (!GlobalFonts.registerFromPath(fileURLToPath(url), family)) hasMissingFont = true;
+  } catch {
+    hasMissingFont = true;
   }
 }
+if (hasMissingFont) console.warn('Roadmap PNG export is using system font fallback.');
 
 const fontFamily = '"Betterflow Latin", "Betterflow Vietnamese", sans-serif';
 const labelFont = `600 14px ${fontFamily}`;
