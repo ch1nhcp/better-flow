@@ -2,8 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Icon } from '../../app/Icon';
 import { ApiError } from '../../lib/api';
-import { exportRoadmap } from './api';
+import { exportRoadmap, getRoadmapById } from './api';
 import type { RoadmapExportFormat } from './api';
+import { renderRoadmapPngBlob, roadmapPngFilename } from './roadmap-png-fallback';
 
 interface RoadmapDownloadDialogProps {
   roadmapId: number | null;
@@ -19,8 +20,32 @@ interface DownloadRequest {
   saveFirst: boolean;
 }
 
+async function exportPngFallback(
+  id: number,
+  signal: AbortSignal,
+): Promise<{ blob: Blob; filename: string }> {
+  const roadmap = await getRoadmapById(id, signal);
+  signal.throwIfAborted();
+  const blob = await renderRoadmapPngBlob(roadmap);
+  return { blob, filename: roadmapPngFilename(roadmap.title) };
+}
+
 async function downloadFile({ id, format, signal }: DownloadRequest) {
-  const { blob, filename } = await exportRoadmap(id, format, signal);
+  let result: { blob: Blob; filename: string };
+  try {
+    result = await exportRoadmap(id, format, signal);
+  } catch (error) {
+    if (
+      format === 'png' &&
+      error instanceof ApiError &&
+      error.code === 'PNG_RENDERER_UNAVAILABLE'
+    ) {
+      result = await exportPngFallback(id, signal);
+    } else {
+      throw error;
+    }
+  }
+  const { blob, filename } = result;
   signal.throwIfAborted();
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
