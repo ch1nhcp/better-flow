@@ -177,6 +177,38 @@
   font-size: 0.875rem;
 }
 
+.auth-password-control {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+.auth-password-control input {
+  min-width: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.auth-password-control button {
+  flex: none;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-left: 0;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  background: var(--color-neutral);
+  color: var(--color-primary);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.auth-password-control button:hover {
+  background: var(--color-accent-soft);
+}
+.auth-field .auth-field-error {
+  color: var(--color-danger);
+}
+.auth-field input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
 .auth-field p,
 .auth-switch {
   color: var(--color-secondary);

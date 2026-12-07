@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Icon } from '../../app/Icon';
 import { ApiError } from '../../lib/api';
@@ -8,6 +8,7 @@ import type { RoadmapExportFormat } from './api';
 interface RoadmapDownloadDialogProps {
   roadmapId: number | null;
   hasUnsavedChanges: boolean;
+  onSave: () => Promise<void>;
   onClose: () => void;
 }
 
@@ -15,6 +16,7 @@ interface DownloadRequest {
   id: number;
   format: RoadmapExportFormat;
   signal: AbortSignal;
+  saveFirst: boolean;
 }
 
 async function downloadFile({ id, format, signal }: DownloadRequest) {
@@ -33,13 +35,29 @@ async function downloadFile({ id, format, signal }: DownloadRequest) {
 export function RoadmapDownloadDialog({
   roadmapId,
   hasUnsavedChanges,
+  onSave,
   onClose,
 }: RoadmapDownloadDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const requestRef = useRef<AbortController>(null);
   const titleId = useId();
   const notesId = useId();
-  const download = useMutation({ mutationFn: downloadFile });
+  const [saveFirst, setSaveFirst] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const download = useMutation({
+    mutationFn: async (request: DownloadRequest) => {
+      if (request.saveFirst) {
+        setIsSaving(true);
+        try {
+          await onSave();
+        } finally {
+          setIsSaving(false);
+        }
+      }
+      request.signal.throwIfAborted();
+      await downloadFile(request);
+    },
+  });
   const pendingFormat = download.isPending ? download.variables.format : null;
   const disableOptions = roadmapId === null || download.isPending;
 
@@ -63,7 +81,12 @@ export function RoadmapDownloadDialog({
     const controller = new AbortController();
     requestRef.current = controller;
     download.mutate(
-      { id: roadmapId, format, signal: controller.signal },
+      {
+        id: roadmapId,
+        format,
+        signal: controller.signal,
+        saveFirst: hasUnsavedChanges && saveFirst,
+      },
       {
         onSettled: () => {
           requestRef.current = null;
@@ -134,12 +157,27 @@ export function RoadmapDownloadDialog({
       {roadmapId === null ? (
         <p className="editor-download-status">Lưu roadmap để tải xuống.</p>
       ) : hasUnsavedChanges ? (
-        <p className="editor-download-status">File dùng bản roadmap đã lưu gần nhất.</p>
+        <div className="editor-download-status">
+          <p>File dùng bản roadmap đã lưu gần nhất.</p>
+          <label className="editor-checkbox">
+            <input
+              type="checkbox"
+              checked={saveFirst}
+              disabled={download.isPending}
+              onChange={(event) => setSaveFirst(event.currentTarget.checked)}
+            />
+            Lưu thay đổi rồi tải
+          </label>
+        </div>
       ) : null}
 
       {pendingFormat && (
         <p className="editor-download-status" role="status">
-          {pendingFormat === 'png' ? 'Đang chuẩn bị ảnh PNG…' : 'Đang chuẩn bị file Markdown…'}
+          {isSaving
+            ? 'Đang lưu thay đổi trước khi tải…'
+            : pendingFormat === 'png'
+              ? 'Đang chuẩn bị ảnh PNG…'
+              : 'Đang chuẩn bị file Markdown…'}
         </p>
       )}
       {download.isSuccess && (
@@ -151,7 +189,9 @@ export function RoadmapDownloadDialog({
         <p className="editor-download-status error" role="alert">
           {download.error instanceof ApiError
             ? download.error.message
-            : 'Không thể tải roadmap. Vui lòng thử lại.'}
+            : download.error instanceof Error && download.variables?.saveFirst
+              ? download.error.message
+              : 'Không thể tải roadmap. Vui lòng thử lại.'}
         </p>
       )}
     </dialog>

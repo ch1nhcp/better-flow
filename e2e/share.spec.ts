@@ -112,7 +112,7 @@ test('shares a roadmap from workspace menu and views public share link', async (
   await expect(page.getByText('Onboarding Frontend')).toBeVisible();
 
   await page.getByRole('button', { name: 'Tùy chọn cho Onboarding Frontend' }).click();
-  await page.getByRole('button', { name: 'Chia sẻ' }).click();
+  await page.getByRole('menuitem', { name: 'Chia sẻ' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Chia sẻ roadmap' });
   await expect(dialog).toBeVisible();

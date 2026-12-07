@@ -146,6 +146,45 @@
   font: 0.75rem var(--font-mono);
 }
 
+.editor-canvas-top {
+  flex-wrap: wrap;
+  max-width: calc(100% - 32px);
+}
+.editor-undo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: 0.8125rem;
+}
+.editor-undo .secondary-button {
+  min-height: 32px;
+  padding: 6px 10px;
+}
+.editor-connect-form {
+  display: grid;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+  padding: var(--space-md);
+  border-top: 1px solid var(--color-border);
+  font-size: 0.875rem;
+}
+.editor-connect-form h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 500;
+}
+.editor-connect-form .ui-select-trigger {
+  width: 100%;
+}
+.editor-connection-status {
+  padding-inline: var(--space-md);
+  font-size: 0.8125rem;
+  color: var(--color-accent-text);
+}
+.editor-inspector-head h2 {
+  scroll-margin-top: var(--space-md);
+}
+
 .editor-canvas-bottom {
   position: absolute;
   bottom: 16px;
@@ -243,7 +282,7 @@
 
 .editor-field input,
 .editor-field textarea,
-.editor-field select {
+.editor-field .ui-select-trigger {
   width: 100%;
   padding: 9px 11px;
   border: 1px solid var(--color-border);
@@ -274,16 +313,6 @@
   gap: 6px;
   color: var(--color-secondary);
   font-size: 0.75rem;
-}
-
-.editor-edge-type-select {
-  min-height: 34px;
-  padding: 0 8px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-primary);
-  font: inherit;
 }
 
 .editor-field textarea {

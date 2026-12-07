@@ -201,17 +201,18 @@ test('displays and sorts user roadmaps from GET /api/roadmaps', async ({ page },
     'Nền tảng Backend',
     'Lộ trình thực tập sinh',
   ]);
-  await page.getByLabel('Sắp xếp').selectOption('name');
+  await page.getByRole('combobox', { name: 'Sắp xếp' }).click();
+  await page.getByRole('option', { name: 'Tên A-Z' }).click();
   await expect(headings).toHaveText([
     'Lộ trình thực tập sinh',
     'Nền tảng Backend',
     'Onboarding Frontend',
   ]);
   await page.getByRole('button', { name: 'Tùy chọn cho Onboarding Frontend' }).click();
-  await expect(page.getByRole('button', { name: 'Chi tiết' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Xóa', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Xóa', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Xóa', exact: true })).toBeHidden();
+  await expect(page.getByRole('menuitem', { name: 'Chi tiết' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Xóa', exact: true })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Xóa', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Xóa', exact: true })).toBeHidden();
   const deleteDialog = page.getByRole('dialog', { name: 'Xóa roadmap?' });
   await expect(deleteDialog).toBeVisible();
   await deleteDialog.getByRole('button', { name: 'Hủy' }).click();
@@ -223,7 +224,7 @@ test('displays and sorts user roadmaps from GET /api/roadmaps', async ({ page },
   ]);
 
   await page.getByRole('button', { name: 'Tùy chọn cho Onboarding Frontend' }).click();
-  await page.getByRole('button', { name: 'Xóa', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Xóa', exact: true }).click();
   await expect(deleteDialog).toBeVisible();
   await deleteDialog.getByRole('button', { name: 'Xóa roadmap' }).click();
   await expect(deleteDialog).toBeHidden();
