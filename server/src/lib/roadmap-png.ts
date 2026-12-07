@@ -1,40 +1,50 @@
-import { fileURLToPath } from 'node:url';
-import { createCanvas, GlobalFonts, Path2D } from '@napi-rs/canvas';
-import type { SKRSContext2D } from '@napi-rs/canvas';
+import type {
+  createCanvas as createCanvasFn,
+  GlobalFonts as GlobalFontsType,
+  Path2D as CanvasPath2D,
+  SKRSContext2D,
+} from '@napi-rs/canvas';
 import { getBezierPath, getSmoothStepPath, Position } from '@xyflow/system';
 import type { RoadmapDetail } from '../db/roadmaps.js';
+import { HttpError } from './http-error.js';
+import { roadmapPngFonts } from './roadmap-png-fonts.js';
 import type { RoadmapEdge, RoadmapNode } from './roadmap-validation.js';
 
-const fontFiles = [
-  [
-    'Betterflow Latin',
-    import.meta.resolve('@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2'),
-  ],
-  [
-    'Betterflow Latin',
-    import.meta.resolve('@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2'),
-  ],
-  [
-    'Betterflow Vietnamese',
-    import.meta
-      .resolve('@fontsource/ibm-plex-sans/files/ibm-plex-sans-vietnamese-400-normal.woff2'),
-  ],
-  [
-    'Betterflow Vietnamese',
-    import.meta
-      .resolve('@fontsource/ibm-plex-sans/files/ibm-plex-sans-vietnamese-600-normal.woff2'),
-  ],
-] as const;
-
-let hasMissingFont = false;
-for (const [family, url] of fontFiles) {
-  try {
-    if (!GlobalFonts.registerFromPath(fileURLToPath(url), family)) hasMissingFont = true;
-  } catch {
-    hasMissingFont = true;
-  }
+interface CanvasModule {
+  createCanvas: typeof createCanvasFn;
+  GlobalFonts: typeof GlobalFontsType;
+  Path2D: typeof CanvasPath2D;
 }
-if (hasMissingFont) console.warn('Roadmap PNG export is using system font fallback.');
+
+let canvasModulePromise: Promise<CanvasModule> | null = null;
+let fontsRegistered = false;
+
+async function loadCanvasModule(): Promise<CanvasModule> {
+  if (!canvasModulePromise) {
+    canvasModulePromise = import('@napi-rs/canvas').catch(() => {
+      canvasModulePromise = null;
+      throw new HttpError(
+        503,
+        'PNG_RENDERER_UNAVAILABLE',
+        'Máy chủ chưa hỗ trợ tạo ảnh PNG trực tiếp.',
+      );
+    });
+  }
+  const canvasModule = await canvasModulePromise;
+  if (!fontsRegistered) {
+    for (const { family, data } of roadmapPngFonts) {
+      if (!canvasModule.GlobalFonts.register(data, family)) {
+        throw new HttpError(
+          503,
+          'PNG_RENDERER_UNAVAILABLE',
+          'Máy chủ chưa hỗ trợ tạo ảnh PNG trực tiếp.',
+        );
+      }
+    }
+    fontsRegistered = true;
+  }
+  return canvasModule;
+}
 
 const fontFamily = '"Betterflow Latin", "Betterflow Vietnamese", sans-serif';
 const labelFont = `600 14px ${fontFamily}`;
@@ -113,7 +123,12 @@ function measureStep(ctx: SKRSContext2D, node: RoadmapNode): Step {
   return { ...node.position, height, label, description };
 }
 
-function createConnection(edge: RoadmapEdge, source: Step, target: Step) {
+function createConnection(
+  Path2DCtor: typeof CanvasPath2D,
+  edge: RoadmapEdge,
+  source: Step,
+  target: Step,
+) {
   const targetX = target.x + stepWidth / 2;
   const targetY = target.y;
   const getPath = edge.type === 'default' ? getBezierPath : getSmoothStepPath;
@@ -125,7 +140,7 @@ function createConnection(edge: RoadmapEdge, source: Step, target: Step) {
     targetY,
     targetPosition: Position.Top,
   });
-  return { path: new Path2D(path), targetX, targetY, animated: edge.animated };
+  return { path: new Path2DCtor(path), targetX, targetY, animated: edge.animated };
 }
 
 function drawStep(ctx: SKRSContext2D, step: Step) {
@@ -154,13 +169,14 @@ export async function renderRoadmapPng({
   nodes,
   edges,
 }: Pick<RoadmapDetail, 'nodes' | 'edges'>): Promise<Buffer> {
+  const { createCanvas, Path2D } = await loadCanvasModule();
   const canvas = createCanvas(1, 1);
   const ctx = canvas.getContext('2d');
   const steps = new Map(nodes.map((node) => [node.id, measureStep(ctx, node)]));
   const connections = edges.flatMap((edge) => {
     const source = steps.get(edge.source);
     const target = steps.get(edge.target);
-    return source && target ? [createConnection(edge, source, target)] : [];
+    return source && target ? [createConnection(Path2D, edge, source, target)] : [];
   });
   const bounds: Bounds[] = [
     ...Array.from(steps.values(), ({ x, y, height }): Bounds => [x, y, x + stepWidth, y + height]),
