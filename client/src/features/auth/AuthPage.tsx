@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
@@ -71,6 +71,11 @@ export function AuthPage({ mode }: { mode: keyof typeof copy }) {
   const navigate = useNavigate();
   const locationState: unknown = useLocation().state;
   const [formError, setFormError] = useState('');
+  const [emailError, setEmailError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const content = copy[mode];
   const registering = mode === 'register';
   const expired =
@@ -86,21 +91,29 @@ export function AuthPage({ mode }: { mode: keyof typeof copy }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (mutation.isPending) return;
+    setFormError('');
+    setEmailError('');
+    setPasswordError('');
     const data = new FormData(event.currentTarget);
     const email = String(data.get('email') ?? '')
       .trim()
       .toLowerCase();
     const password = String(data.get('password') ?? '');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || [...email].length > 255) {
-      setFormError('Vui lòng nhập email hợp lệ.');
+      setEmailError('Vui lòng nhập email hợp lệ.');
+      emailRef.current?.focus();
       return;
     }
     if (!password || (registering && [...password].length < 8)) {
-      setFormError(registering ? 'Mật khẩu cần ít nhất 8 ký tự.' : 'Vui lòng nhập mật khẩu.');
+      setPasswordError(registering ? 'Mật khẩu cần ít nhất 8 ký tự.' : 'Vui lòng nhập mật khẩu.');
+      passwordRef.current?.focus();
       return;
     }
     if (new TextEncoder().encode(password).length > 72) {
-      setFormError('Mật khẩu không được vượt quá 72 byte UTF-8.');
+      setPasswordError(
+        'Mật khẩu quá dài. Hãy rút ngắn mật khẩu, đặc biệt khi dùng dấu hoặc emoji.',
+      );
+      passwordRef.current?.focus();
       return;
     }
 
@@ -120,6 +133,11 @@ export function AuthPage({ mode }: { mode: keyof typeof copy }) {
           void navigate('/roadmaps', { replace: true });
         },
         onError: (error) => {
+          if (error instanceof ApiError && error.code === 'EMAIL_ALREADY_EXISTS') {
+            setEmailError(error.message);
+            emailRef.current?.focus();
+            return;
+          }
           setFormError(
             error instanceof ApiError
               ? error.message
@@ -189,32 +207,64 @@ export function AuthPage({ mode }: { mode: keyof typeof copy }) {
                         <span aria-hidden="true">*</span>
                       </div>
                       <input
+                        ref={emailRef}
                         id="auth-email"
                         name="email"
                         type="email"
                         autoComplete="email"
+                        spellCheck={false}
+                        aria-invalid={Boolean(emailError)}
+                        aria-describedby={emailError ? 'auth-email-error' : undefined}
+                        onChange={() => setEmailError('')}
                         placeholder="you@example.com"
                         required
                       />
+                      {emailError && (
+                        <p id="auth-email-error" className="auth-field-error" role="alert">
+                          {emailError}
+                        </p>
+                      )}
                     </div>
                     <div className="auth-field">
                       <div className="auth-field-label">
                         <label htmlFor="auth-password">Mật khẩu</label>
                         <span aria-hidden="true">*</span>
                       </div>
-                      <input
-                        id="auth-password"
-                        name="password"
-                        type="password"
-                        autoComplete={registering ? 'new-password' : 'current-password'}
-                        aria-describedby="auth-password-hint"
-                        required
-                      />
+                      <div className="auth-password-control">
+                        <input
+                          ref={passwordRef}
+                          id="auth-password"
+                          name="password"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete={registering ? 'new-password' : 'current-password'}
+                          aria-invalid={Boolean(passwordError)}
+                          aria-describedby={
+                            passwordError
+                              ? 'auth-password-hint auth-password-error'
+                              : 'auth-password-hint'
+                          }
+                          onChange={() => setPasswordError('')}
+                          required
+                        />
+                        <button
+                          type="button"
+                          aria-controls="auth-password"
+                          aria-pressed={showPassword}
+                          onClick={() => setShowPassword((shown) => !shown)}
+                        >
+                          {showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                        </button>
+                      </div>
                       <p id="auth-password-hint">
                         {registering
-                          ? 'Ít nhất 8 ký tự, tối đa 72 byte UTF-8.'
+                          ? 'Dùng ít nhất 8 ký tự. Mật khẩu có dấu hoặc emoji sẽ đạt giới hạn độ dài sớm hơn.'
                           : 'Nhập mật khẩu của tài khoản Betterflow.'}
                       </p>
+                      {passwordError && (
+                        <p id="auth-password-error" className="auth-field-error" role="alert">
+                          {passwordError}
+                        </p>
+                      )}
                     </div>
                     <button
                       className="button auth-submit"

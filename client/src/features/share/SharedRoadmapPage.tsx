@@ -141,31 +141,42 @@ export function SharedRoadmapPage() {
       </header>
 
       <main className="shared-roadmap-canvas roadmap-canvas" aria-label="Sơ đồ roadmap chỉ xem">
-        <ReactFlowProvider>
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            defaultEdgeOptions={roadmapEdgeOptions}
-            nodesDraggable={false}
-            nodesConnectable={false}
-            elementsSelectable={true}
-            edgesFocusable={false}
-            deleteKeyCode={null}
-            panOnDrag={true}
-            zoomOnScroll={true}
-            minZoom={0.05}
-            fitView={true}
-            fitViewOptions={roadmapFitOptions}
-          >
-            <RoadmapCanvasBackground />
-          </ReactFlow>
-
-          <div className="shared-roadmap-bottom">
-            <RoadmapViewportControls />
-            <p className="shared-roadmap-hint">Kéo nền để di chuyển</p>
+        {nodes.length === 0 ? (
+          <div className="shared-roadmap-state">
+            <div className="shared-roadmap-state-card" role="status">
+              <h2>Roadmap này chưa có bước nào</h2>
+              <p className="shared-roadmap-subtext">
+                Nội dung sẽ xuất hiện khi chủ sở hữu thêm bước và lưu roadmap.
+              </p>
+            </div>
           </div>
-        </ReactFlowProvider>
+        ) : (
+          <ReactFlowProvider>
+            <ReactFlow
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              defaultEdgeOptions={roadmapEdgeOptions}
+              nodesDraggable={false}
+              nodesConnectable={false}
+              elementsSelectable={true}
+              edgesFocusable={false}
+              deleteKeyCode={null}
+              panOnDrag={true}
+              zoomOnScroll={true}
+              minZoom={0.05}
+              fitView={true}
+              fitViewOptions={roadmapFitOptions}
+            >
+              <RoadmapCanvasBackground />
+            </ReactFlow>
+
+            <div className="shared-roadmap-bottom">
+              <RoadmapViewportControls />
+              <p className="shared-roadmap-hint">Kéo nền để di chuyển</p>
+            </div>
+          </ReactFlowProvider>
+        )}
       </main>
     </div>
   );

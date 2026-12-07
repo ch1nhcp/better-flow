@@ -123,3 +123,15 @@
   border-left: 1px solid var(--color-border);
   border-radius: 0;
 }
+
+@media (pointer: coarse) {
+  .roadmap-viewport-tools button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .roadmap-canvas .react-flow__edge.animated .react-flow__edge-path {
+    animation: none;
+  }
+}

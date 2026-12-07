@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Dimensions, NodeChange } from '@xyflow/react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useBlocker, useNavigate } from 'react-router-dom';
 import { Icon } from '../../app/Icon';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
 import { ApiError } from '../../lib/api';
@@ -82,9 +82,57 @@ function compileDraft(markdown: string, previous?: Preview): DraftResult {
   return buildPreview(markdown, parsed.graph, sizes, previous);
 }
 
-function Playground() {
-  const [draft, setDraft] = useState(sampleMarkdown);
-  const [result, setResult] = useState(() => compileDraft(sampleMarkdown));
+function Playground({ userId }: { userId: number }) {
+  const draftKey = `betterflow.playground-draft.${userId}`;
+  const [draft, setDraft] = useState(() => {
+    try {
+      return sessionStorage.getItem(draftKey) ?? sampleMarkdown;
+    } catch {
+      return sampleMarkdown;
+    }
+  });
+  const [result, setResult] = useState(() => compileDraft(draft));
+  const [storageError, setStorageError] = useState(false);
+  const allowNavigation = useRef(false);
+  const [savedDraft, setSavedDraft] = useState(sampleMarkdown);
+  const leaveRef = useRef<HTMLDialogElement>(null);
+  const stayRef = useRef<HTMLButtonElement>(null);
+  const leaveTitleId = useId();
+  const hasUnsavedChanges = draft !== savedDraft;
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      !allowNavigation.current &&
+      Boolean(getSession().token) &&
+      hasUnsavedChanges &&
+      currentLocation.pathname !== nextLocation.pathname,
+  );
+  useEffect(() => {
+    if (blocker.state === 'blocked') {
+      leaveRef.current?.showModal();
+      stayRef.current?.focus();
+    } else {
+      leaveRef.current?.close();
+    }
+  }, [blocker.state]);
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    function beforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [hasUnsavedChanges]);
+
+  function changeDraft(value: string) {
+    setDraft(value);
+    try {
+      sessionStorage.setItem(draftKey, value);
+      setStorageError(false);
+    } catch {
+      setStorageError(true);
+    }
+  }
   const [saveDraft, setSaveDraft] = useState<CreateRoadmapRequest | null>(null);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -146,6 +194,13 @@ function Playground() {
     mutation.mutate(payload, {
       onSuccess: (roadmap) => {
         if (getSession() !== session) return;
+        setSavedDraft(draft);
+        allowNavigation.current = true;
+        try {
+          sessionStorage.removeItem(draftKey);
+        } catch {
+          /* The saved roadmap is already in PostgreSQL. */
+        }
         queryClient.setQueryData(['private', 'roadmap', roadmap.id, session.version], roadmap);
         void queryClient.invalidateQueries({ queryKey: ['private', 'roadmaps'] });
         void navigate(`/roadmaps/${roadmap.id}`, {
@@ -179,7 +234,7 @@ function Playground() {
       <main className="playground-main" id="playground-main" tabIndex={-1}>
         <MarkdownEditor
           value={draft}
-          onChange={setDraft}
+          onChange={changeDraft}
           issues={issues}
           isSample={draft === sampleMarkdown}
           readOnly={mutation.isPending}
@@ -191,6 +246,11 @@ function Playground() {
           status={previewStatus}
         />
       </main>
+      {storageError && (
+        <p className="playground-preview-status" role="alert">
+          Trình duyệt không thể giữ bản nháp trong phiên. Hãy lưu roadmap trước khi rời trang.
+        </p>
+      )}
       {saveDraft && (
         <SaveRoadmapDialog
           roadmap={saveDraft}
@@ -206,6 +266,37 @@ function Playground() {
           onSave={save}
         />
       )}
+      <dialog
+        ref={leaveRef}
+        className="playground-save-dialog"
+        aria-labelledby={leaveTitleId}
+        onCancel={(event) => {
+          event.preventDefault();
+          blocker.reset?.();
+        }}
+      >
+        <div className="playground-save-form">
+          <h2 id={leaveTitleId}>Markdown chưa được lưu thành roadmap</h2>
+          <p>
+            {storageError
+              ? 'Bản nháp có thể bị mất khi bạn rời trang.'
+              : 'Bản nháp được giữ trong phiên trình duyệt này. Bạn có thể mở lại Playground để tiếp tục.'}
+          </p>
+          <footer className="playground-save-actions">
+            <button
+              ref={stayRef}
+              type="button"
+              className="secondary-button"
+              onClick={() => blocker.reset?.()}
+            >
+              Tiếp tục chỉnh sửa
+            </button>
+            <button type="button" className="button" onClick={() => blocker.proceed?.()}>
+              Rời khỏi trang
+            </button>
+          </footer>
+        </div>
+      </dialog>
     </div>
   );
 }
@@ -234,5 +325,5 @@ export function PlaygroundPage() {
       </main>
     );
   }
-  return <Playground key={session.version} />;
+  return <Playground key={session.version} userId={user.data.id} />;
 }

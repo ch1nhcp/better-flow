@@ -25,6 +25,7 @@ export function ShareRoadmapDialog({
   onClose,
 }: ShareRoadmapDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const linkRef = useRef<HTMLInputElement>(null);
   const copyTimerRef = useRef<number | null>(null);
   const titleId = useId();
   const toggleId = useId();
@@ -144,7 +145,11 @@ export function ShareRoadmapDialog({
         setCopied(false);
       }, 2000);
     } catch {
-      setErrorMessage('Không thể sao chép tự động. Vui lòng thử lại.');
+      linkRef.current?.focus();
+      linkRef.current?.select();
+      setErrorMessage(
+        'Liên kết đã được chọn. Nhấn Ctrl+C (Mac dùng ⌘C) hoặc chạm giữ và chọn Sao chép.',
+      );
     }
   }
 
@@ -204,6 +209,7 @@ export function ShareRoadmapDialog({
         {shareUrl ? (
           <div className="share-dialog-link-row">
             <input
+              ref={linkRef}
               id={linkInputId}
               type="text"
               className="share-dialog-link-input"
@@ -217,7 +223,7 @@ export function ShareRoadmapDialog({
               onClick={() => void handleCopy()}
             >
               <Icon name={copied ? 'check' : 'share'} />
-              {copied ? 'Đã chép' : 'Sao chép'}
+              {copied ? 'Đã sao chép' : 'Sao chép liên kết'}
             </button>
           </div>
         ) : (
@@ -228,6 +234,9 @@ export function ShareRoadmapDialog({
           </p>
         )}
       </div>
+      <p className="share-dialog-status" role="status">
+        {copied ? 'Đã sao chép liên kết.' : shareMutation.isPending ? 'Đang cập nhật chia sẻ…' : ''}
+      </p>
 
       {errorMessage && (
         <p className="share-dialog-status" role="alert">
@@ -236,14 +245,6 @@ export function ShareRoadmapDialog({
       )}
 
       <footer className="share-dialog-footer">
-        <button
-          type="button"
-          className="button"
-          disabled={!shareUrl}
-          onClick={() => void handleCopy()}
-        >
-          {copied ? 'Đã sao chép liên kết' : 'Sao chép liên kết'}
-        </button>
         <button type="button" className="secondary-button" onClick={closeDialog}>
           Đóng
         </button>

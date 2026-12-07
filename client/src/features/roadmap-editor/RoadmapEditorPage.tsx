@@ -15,6 +15,13 @@ import { Brand } from '../../app/Brand';
 import { Icon } from '../../app/Icon';
 import { ShareRoadmapDialog } from '../../components/ShareRoadmapDialog';
 import { WorkspaceHeader } from '../../components/WorkspaceHeader';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../components/ui/Select';
 import { ApiError } from '../../lib/api';
 import { endSession, getSession } from '../../lib/auth-session';
 import { useCurrentUser, useSession } from '../auth/use-session';
@@ -148,17 +155,19 @@ function validateNodeFields(label: string, description: string): string | null {
 
 function StepInspectorForm({
   node,
+  draft,
+  onDraftChange,
   onApply,
   onDelete,
 }: {
   node: RoadmapFlowNode;
+  draft: StepDraft | undefined;
+  onDraftChange: (draft: StepDraft) => void;
   onApply: (label: string, description: string) => void;
   onDelete: () => void;
 }) {
-  const [draftLabel, setDraftLabel] = useState(node.data.label);
-  const [draftDescription, setDraftDescription] = useState(
-    typeof node.data.description === 'string' ? node.data.description : '',
-  );
+  const draftLabel = draft?.label ?? node.data.label;
+  const draftDescription = draft?.description ?? node.data.description ?? '';
   const [fieldError, setFieldError] = useState('');
   const labelInputId = useId();
   const descriptionInputId = useId();
@@ -195,7 +204,7 @@ function StepInspectorForm({
           required
           onChange={(event) => {
             const next = event.currentTarget.value;
-            setDraftLabel(next);
+            onDraftChange({ label: next, description: draftDescription });
             if (fieldError && !validateNodeFields(next, draftDescription)) {
               setFieldError('');
             }
@@ -217,7 +226,7 @@ function StepInspectorForm({
           maxLength={maxDescriptionLength}
           onChange={(event) => {
             const next = event.currentTarget.value.replace(/[\r\n]+/g, ' ');
-            setDraftDescription(next);
+            onDraftChange({ label: draftLabel, description: next });
             if (fieldError && !validateNodeFields(draftLabel, next)) {
               setFieldError('');
             }
@@ -245,6 +254,83 @@ function StepInspectorForm({
         </button>
         <p id={deleteNoteId}>Xóa bước sẽ xóa toàn bộ các mũi tên kết nối với bước này.</p>
       </div>
+    </form>
+  );
+}
+
+interface StepDraft {
+  label: string;
+  description: string;
+}
+
+interface DeletedElements {
+  nodes: { node: RoadmapFlowNode; index: number }[];
+  edges: { edge: Edge; index: number }[];
+}
+
+function ConnectionForm({
+  nodes,
+  initialSource,
+  onConnect,
+}: {
+  nodes: RoadmapFlowNode[];
+  initialSource: string;
+  onConnect: (connection: Connection) => void;
+}) {
+  const [source, setSource] = useState(initialSource);
+  const [target, setTarget] = useState('');
+  const sourceId = useId();
+  const targetId = useId();
+  return (
+    <form
+      className="editor-connect-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onConnect({ source, target, sourceHandle: null, targetHandle: null });
+      }}
+    >
+      <h3>Nối hai bước</h3>
+      <label htmlFor={sourceId}>Từ bước</label>
+      <Select
+        value={source}
+        onValueChange={(value) => {
+          setSource(value);
+          setTarget('');
+        }}
+      >
+        <SelectTrigger id={sourceId}>
+          <SelectValue placeholder="Chọn bước bắt đầu" />
+        </SelectTrigger>
+        <SelectContent>
+          {nodes.map((node) => (
+            <SelectItem key={node.id} value={node.id}>
+              {node.data.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <label htmlFor={targetId}>Đến bước</label>
+      <Select value={target} onValueChange={setTarget}>
+        <SelectTrigger id={targetId}>
+          <SelectValue placeholder="Chọn bước kết thúc" />
+        </SelectTrigger>
+        <SelectContent>
+          {nodes
+            .filter((node) => node.id !== source)
+            .map((node) => (
+              <SelectItem key={node.id} value={node.id}>
+                {node.data.label}
+              </SelectItem>
+            ))}
+        </SelectContent>
+      </Select>
+      <button
+        type="submit"
+        className="secondary-button"
+        disabled={!source || !target || nodes.length < 2}
+      >
+        Tạo kết nối
+      </button>
     </form>
   );
 }
@@ -292,6 +378,10 @@ function EditorCanvas({
   const [shareOpen, setShareOpen] = useState(false);
   const [isPublic, setIsPublic] = useState(initialIsPublic);
   const [shareCode, setShareCode] = useState<string | null>(initialShareCode);
+  const [stepDrafts, setStepDrafts] = useState<Record<string, StepDraft>>({});
+  const [deletedElements, setDeletedElements] = useState<DeletedElements | null>(null);
+  const [connectionStatus, setConnectionStatus] = useState('');
+  const hasChanges = isDirty || Object.keys(stepDrafts).length > 0;
   const inspectorTitleRef = useRef<HTMLHeadingElement>(null);
   const allowNextNavigationRef = useRef(false);
   const leaveDialogRef = useRef<HTMLDialogElement>(null);
@@ -304,18 +394,18 @@ function EditorCanvas({
       return false;
     }
     if (!getSession().token) return false;
-    return isDirty && currentLocation.pathname !== nextLocation.pathname;
+    return hasChanges && currentLocation.pathname !== nextLocation.pathname;
   });
 
   useEffect(() => {
-    if (!isDirty) return;
+    if (!hasChanges) return;
     function handleBeforeUnload(event: BeforeUnloadEvent) {
       event.preventDefault();
       event.returnValue = '';
     }
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [isDirty]);
+  }, [hasChanges]);
 
   useEffect(() => {
     const dialog = leaveDialogRef.current;
@@ -359,6 +449,13 @@ function EditorCanvas({
       };
       allowNextNavigationRef.current = true;
       setIsDirty(false);
+      setNodes((current) =>
+        nextNodes.map((node) => ({
+          ...node,
+          selected: current.some((item) => item.id === node.id && item.selected),
+        })),
+      );
+      setStepDrafts({});
       setSaveError('');
       queryClient.setQueryData(['private', 'roadmap', created.id, sessionVersion], created);
       void queryClient.invalidateQueries({ queryKey: ['private', 'roadmaps'] });
@@ -386,6 +483,13 @@ function EditorCanvas({
         edgesJson: JSON.stringify(serializeEdges(nextEdges)),
       };
       setIsDirty(false);
+      setNodes((current) =>
+        nextNodes.map((node) => ({
+          ...node,
+          selected: current.some((item) => item.id === node.id && item.selected),
+        })),
+      );
+      setStepDrafts({});
       setSaveError('');
       queryClient.setQueryData(['private', 'roadmap', updated.id, sessionVersion], updated);
       void queryClient.invalidateQueries({ queryKey: ['private', 'roadmaps'] });
@@ -398,7 +502,7 @@ function EditorCanvas({
   });
 
   const isSaving = createMutation.isPending || updateMutation.isPending;
-  const saveStatus = saveError ? 'error' : isSaving ? 'saving' : isDirty ? 'dirty' : 'saved';
+  const saveStatus = saveError ? 'error' : isSaving ? 'saving' : hasChanges ? 'dirty' : 'saved';
 
   const handleNodesChange = useCallback((changes: NodeChange<RoadmapFlowNode>[]) => {
     setNodes((prev) => applyNodeChanges(changes, prev));
@@ -423,37 +527,61 @@ function EditorCanvas({
     }
   }, []);
 
-  const handleConnect = useCallback(
-    (connection: Connection) => {
-      if (!connection.source || !connection.target) return;
-      if (connection.source === connection.target) return;
-      setEdges((prev) => {
-        if (prev.length >= maxEdges) return prev;
-        const duplicate = prev.some(
-          (edge) => edge.source === connection.source && edge.target === connection.target,
-        );
-        if (duplicate) return prev;
-        const newEdge: Edge = {
-          id: generateEdgeId(connection.source, connection.target, prev),
-          source: connection.source,
-          target: connection.target,
-          type: defaultEdgeType,
-          animated: false,
-        };
-        return addEdge(newEdge, prev);
-      });
-      setIsDirty(true);
-      setSaveError('');
-    },
-    [defaultEdgeType, setEdges],
-  );
+  function handleConnect(connection: Connection) {
+    if (!connection.source || !connection.target) return;
+    if (connection.source === connection.target) {
+      setSaveError('Hãy chọn hai bước khác nhau.');
+      return;
+    }
+    if (edges.length >= maxEdges) {
+      setSaveError(`Mỗi roadmap tối đa ${maxEdges} kết nối.`);
+      return;
+    }
+    if (
+      !nodes.some((node) => node.id === connection.source) ||
+      !nodes.some((node) => node.id === connection.target)
+    )
+      return;
+    const duplicate = edges.some(
+      (edge) => edge.source === connection.source && edge.target === connection.target,
+    );
+    if (duplicate) {
+      setSaveError('Hai bước này đã có kết nối cùng hướng.');
+      return;
+    }
+    const newEdge: Edge = {
+      id: generateEdgeId(connection.source, connection.target, [
+        ...edges,
+        ...(deletedElements?.edges.map(({ edge }) => edge) ?? []),
+      ]),
+      source: connection.source,
+      target: connection.target,
+      type: defaultEdgeType,
+      animated: false,
+    };
+    setEdges((prev) => addEdge(newEdge, prev));
+    setIsDirty(true);
+    setSaveError('');
+    setConnectionStatus('Đã tạo kết nối.');
+  }
+
+  function revealInspector() {
+    if (!window.matchMedia('(max-width: 900px)').matches) return;
+    requestAnimationFrame(() => {
+      inspectorTitleRef.current?.focus({ preventScroll: true });
+      inspectorTitleRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+  }
 
   function handleAddStep() {
     if (nodes.length >= maxNodes) {
       setSaveError(`Mỗi roadmap tối đa ${maxNodes} bước.`);
       return;
     }
-    const id = generateNodeId(nodes);
+    const id = generateNodeId([
+      ...nodes,
+      ...(deletedElements?.nodes.map(({ node }) => node) ?? []),
+    ]);
     const stepNumber = String(nodes.length + 1).padStart(2, '0');
     const anchor = selectedNode ?? nodes[nodes.length - 1];
     const position = anchor
@@ -471,6 +599,21 @@ function EditorCanvas({
     setSelectedEdgeId(null);
     setIsDirty(true);
     setSaveError('');
+    revealInspector();
+  }
+
+  function updateStepDraft(draft: StepDraft) {
+    if (!selectedNode) return;
+    setStepDrafts((current) => {
+      const next = { ...current };
+      if (
+        draft.label === selectedNode.data.label &&
+        draft.description === (selectedNode.data.description ?? '')
+      )
+        delete next[selectedNode.id];
+      else next[selectedNode.id] = draft;
+      return next;
+    });
   }
 
   function handleApplyStep(label: string, description: string) {
@@ -487,24 +630,82 @@ function EditorCanvas({
     );
     setIsDirty(true);
     setSaveError('');
+    setStepDrafts((current) => {
+      const next = { ...current };
+      delete next[selectedNode.id];
+      return next;
+    });
+  }
+
+  function recordDeletion(deletedNodes: RoadmapFlowNode[], deletedEdges: Edge[]) {
+    setDeletedElements({
+      nodes: deletedNodes.map((node) => ({
+        node,
+        index: nodes.findIndex((item) => item.id === node.id),
+      })),
+      edges: deletedEdges.map((edge) => ({
+        edge,
+        index: edges.findIndex((item) => item.id === edge.id),
+      })),
+    });
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    setIsDirty(true);
+    setSaveError('');
+  }
+
+  function undoDeletion() {
+    if (!deletedElements) return;
+    if (
+      nodes.length + deletedElements.nodes.length > maxNodes ||
+      edges.length + deletedElements.edges.length > maxEdges
+    ) {
+      setSaveError('Đã đạt giới hạn bước hoặc kết nối. Xóa bớt nội dung trước khi hoàn tác.');
+      return;
+    }
+    const restoredNodes = [...nodes];
+    for (const { node, index } of deletedElements.nodes) {
+      if (!restoredNodes.some((item) => item.id === node.id))
+        restoredNodes.splice(Math.max(0, index), 0, { ...node, selected: false });
+    }
+    const restoredEdges = [...edges];
+    for (const { edge, index } of deletedElements.edges) {
+      if (
+        restoredNodes.some((node) => node.id === edge.source) &&
+        restoredNodes.some((node) => node.id === edge.target) &&
+        !restoredEdges.some(
+          (item) =>
+            item.id === edge.id || (item.source === edge.source && item.target === edge.target),
+        )
+      ) {
+        restoredEdges.splice(Math.max(0, index), 0, { ...edge, selected: false });
+      }
+    }
+    setNodes(restoredNodes);
+    setEdges(restoredEdges);
+    setDeletedElements(null);
+    setIsDirty(true);
+    setSaveError('');
   }
 
   function handleDeleteSelectedStep() {
     if (!selectedNode) return;
     const targetId = selectedNode.id;
+    recordDeletion(
+      [selectedNode],
+      edges.filter((edge) => edge.source === targetId || edge.target === targetId),
+    );
     setNodes((prev) => prev.filter((node) => node.id !== targetId));
     setEdges((prev) => prev.filter((edge) => edge.source !== targetId && edge.target !== targetId));
-    setSelectedNodeId(null);
-    setIsDirty(true);
-    setSaveError('');
   }
 
   function handleDeleteSelectedEdge() {
     if (!selectedEdgeId) return;
+    recordDeletion(
+      [],
+      edges.filter((edge) => edge.id === selectedEdgeId),
+    );
     setEdges((prev) => prev.filter((edge) => edge.id !== selectedEdgeId));
-    setSelectedEdgeId(null);
-    setIsDirty(true);
-    setSaveError('');
   }
 
   function handleCloseInspector() {
@@ -535,18 +736,35 @@ function EditorCanvas({
     setSaveError('');
   }
 
-  function handleSave() {
+  async function handleSave(): Promise<void> {
+    if (isSaving) throw new Error('Đang lưu roadmap.');
     const titleError = validateTitle(title);
     if (titleError) {
       setSaveError(titleError);
-      return;
+      throw new Error(titleError);
     }
     const trimmedTitle = title.trim();
-    const serializedNodes = serializeNodes(nodes);
+    const nodesToSave = nodes.map((node) => {
+      const draft = stepDrafts[node.id];
+      return draft
+        ? { ...node, data: { ...node.data, label: draft.label, description: draft.description } }
+        : node;
+    });
+    for (const node of nodesToSave) {
+      const error = validateNodeFields(node.data.label, node.data.description ?? '');
+      if (error) {
+        setSaveError(error);
+        setSelectedNodeId(node.id);
+        setSelectedEdgeId(null);
+        revealInspector();
+        throw new Error(error);
+      }
+    }
+    const serializedNodes = serializeNodes(nodesToSave);
     const serializedEdges = serializeEdges(edges);
 
     if (isNewMode) {
-      createMutation.mutate({
+      await createMutation.mutateAsync({
         title: trimmedTitle,
         nodes: serializedNodes,
         edges: serializedEdges,
@@ -568,7 +786,7 @@ function EditorCanvas({
       payload.edges = serializedEdges;
     }
 
-    updateMutation.mutate({ id: roadmapId, payload });
+    await updateMutation.mutateAsync({ id: roadmapId, payload });
   }
 
   return (
@@ -601,7 +819,7 @@ function EditorCanvas({
               type="button"
               className="button editor-header-btn"
               disabled={isSaving}
-              onClick={handleSave}
+              onClick={() => void handleSave().catch(() => {})}
             >
               <Icon name="save" /> {isSaving ? 'Đang lưu…' : 'Lưu thay đổi'}
             </button>
@@ -614,6 +832,7 @@ function EditorCanvas({
             className="editor-title-input"
             aria-label="Tên roadmap"
             value={title}
+            disabled={isSaving}
             maxLength={maxTitleLength}
             onChange={(event) => {
               setTitle(event.currentTarget.value);
@@ -625,12 +844,12 @@ function EditorCanvas({
             className={`editor-save-status ${saveStatus}`}
             role={saveError ? 'alert' : 'status'}
           >
-            {saveError || (isSaving ? 'Đang lưu…' : isDirty ? 'Có thay đổi chưa lưu' : 'Đã lưu')}
+            {saveError || (isSaving ? 'Đang lưu…' : hasChanges ? 'Có thay đổi chưa lưu' : 'Đã lưu')}
           </span>
         </div>
       </WorkspaceHeader>
 
-      <div className="editor-body">
+      <div className="editor-body" inert={isSaving}>
         <section className="editor-canvas-pane roadmap-canvas" aria-label="Canvas roadmap">
           <div className="editor-canvas-top">
             <button
@@ -643,6 +862,14 @@ function EditorCanvas({
             <span className="editor-node-count">
               {nodes.length} / {maxNodes} bước
             </span>
+            {deletedElements && (
+              <div className="editor-undo" role="status">
+                <span>Đã xóa</span>
+                <button type="button" className="secondary-button" onClick={undoDeletion}>
+                  Hoàn tác
+                </button>
+              </div>
+            )}
           </div>
 
           <ReactFlow
@@ -653,13 +880,19 @@ function EditorCanvas({
             onNodesChange={handleNodesChange}
             onEdgesChange={handleEdgesChange}
             onConnect={handleConnect}
+            onBeforeDelete={({ nodes: removedNodes, edges: removedEdges }) => {
+              recordDeletion(removedNodes, removedEdges);
+              return Promise.resolve(true);
+            }}
             onNodeClick={(_event, node) => {
               setSelectedNodeId(node.id);
               setSelectedEdgeId(null);
+              revealInspector();
             }}
             onEdgeClick={(_event, edge) => {
               setSelectedEdgeId(edge.id);
               setSelectedNodeId(null);
+              revealInspector();
             }}
             onPaneClick={() => {
               setSelectedNodeId(null);
@@ -675,22 +908,25 @@ function EditorCanvas({
 
           <div className="editor-canvas-bottom">
             <RoadmapViewportControls />
-            <label className="editor-edge-type-label">
-              Kiểu nối
-              <select
-                className="editor-edge-type-select"
+            <div className="editor-edge-type-label">
+              <span id="editor-edge-type-label">Kiểu nối</span>
+              <Select
                 value={defaultEdgeType}
-                onChange={(event) => {
-                  const value = event.currentTarget.value;
+                onValueChange={(value) => {
                   if (value === 'smoothstep' || value === 'default') {
                     setDefaultEdgeType(value);
                   }
                 }}
               >
-                <option value="smoothstep">Gấp khúc</option>
-                <option value="default">Đường cong</option>
-              </select>
-            </label>
+                <SelectTrigger aria-labelledby="editor-edge-type-label">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="smoothstep">Gấp khúc</SelectItem>
+                  <SelectItem value="default">Đường cong</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </section>
 
@@ -727,6 +963,8 @@ function EditorCanvas({
             <StepInspectorForm
               key={selectedNode.id}
               node={selectedNode}
+              draft={stepDrafts[selectedNode.id]}
+              onDraftChange={updateStepDraft}
               onApply={handleApplyStep}
               onDelete={handleDeleteSelectedStep}
             />
@@ -734,19 +972,22 @@ function EditorCanvas({
             <div className="editor-inspector-form">
               <div className="editor-field">
                 <label htmlFor={edgeTypeSelectId}>Kiểu đường nối</label>
-                <select
-                  id={edgeTypeSelectId}
+                <Select
                   value={selectedEdge.type === 'default' ? 'default' : 'smoothstep'}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
+                  onValueChange={(value) => {
                     if (value === 'smoothstep' || value === 'default') {
                       handleUpdateSelectedEdge({ type: value });
                     }
                   }}
                 >
-                  <option value="smoothstep">Gấp khúc (smoothstep)</option>
-                  <option value="default">Đường cong (default)</option>
-                </select>
+                  <SelectTrigger id={edgeTypeSelectId}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="smoothstep">Gấp khúc</SelectItem>
+                    <SelectItem value="default">Đường cong</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <label className="editor-checkbox">
                 <input
@@ -774,12 +1015,24 @@ function EditorCanvas({
               tên.
             </p>
           )}
+          {nodes.length >= 2 && (
+            <ConnectionForm
+              key={`connection-${selectedNodeId ?? 'none'}`}
+              nodes={nodes}
+              initialSource={selectedNodeId ?? ''}
+              onConnect={handleConnect}
+            />
+          )}
+          <p className="editor-connection-status" role="status">
+            {connectionStatus}
+          </p>
         </aside>
       </div>
       {downloadOpen && (
         <RoadmapDownloadDialog
           roadmapId={roadmapId}
-          hasUnsavedChanges={isDirty}
+          hasUnsavedChanges={hasChanges}
+          onSave={handleSave}
           onClose={() => setDownloadOpen(false)}
         />
       )}

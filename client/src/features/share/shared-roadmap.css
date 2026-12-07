@@ -47,6 +47,9 @@
   position: relative;
   min-height: 0;
 }
+.shared-roadmap-canvas > .shared-roadmap-state {
+  height: 100%;
+}
 
 .shared-roadmap-canvas .roadmap-step-handle {
   opacity: 0;

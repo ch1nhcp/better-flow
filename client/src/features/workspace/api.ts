@@ -18,6 +18,7 @@ interface RoadmapSummaryResponse {
 
 export interface RoadmapItem {
   id: number;
+  nodeCount: number;
   title: string;
   description: string | null;
   updatedAt: string;
@@ -38,6 +39,7 @@ export async function getRoadmaps(signal?: AbortSignal): Promise<RoadmapItem[]> 
 
   return response.data.roadmaps.map((roadmap) => ({
     id: roadmap.id,
+    nodeCount: roadmap.nodeCount,
     title: roadmap.title,
     description: null,
     updatedAt: roadmap.updatedAt,
