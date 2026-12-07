@@ -96,7 +96,7 @@ test('previews Markdown, preserves the draft on errors, and opens the saved grap
   });
 
   await page.goto('/roadmaps');
-  await page.getByRole('link', { name: 'Playground' }).click();
+  await page.getByRole('link', { name: 'Playground', exact: true }).click();
   await expect(page).toHaveURL('/playground');
   const preview = page.getByRole('region', { name: 'Xem trước sơ đồ' });
   const editor = page.getByRole('textbox', { name: 'Markdown' });

@@ -216,6 +216,22 @@
   list-style: none;
 }
 
+.playground-errors button {
+  display: block;
+  width: 100%;
+  padding: var(--space-xs);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.playground-errors button:hover {
+  background: var(--color-danger-border);
+}
+
 .playground-preview-status {
   color: var(--color-secondary);
   background: var(--color-neutral);

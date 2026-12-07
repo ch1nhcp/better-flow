@@ -21,8 +21,22 @@ export function MarkdownEditor({
 }: MarkdownEditorProps) {
   const gutter = useRef<HTMLPreElement>(null);
   const highlighting = useRef<HTMLPreElement>(null);
+  const textarea = useRef<HTMLTextAreaElement>(null);
   const lines = value.split('\n');
   const errorLines = new Set(issues.map(({ line }) => line));
+  function focusIssue(line: number, column: number) {
+    const input = textarea.current;
+    if (!input) return;
+    const lineIndex = Math.min(lines.length - 1, Math.max(0, line - 1));
+    const start = lines.slice(0, lineIndex).reduce((offset, text) => offset + text.length + 1, 0);
+    const position = start + Math.min(lines[lineIndex]?.length ?? 0, Math.max(0, column - 1));
+    input.focus();
+    input.setSelectionRange(position, position);
+    const lineHeight = Number.parseFloat(getComputedStyle(input).lineHeight);
+    input.scrollTop = Math.max(0, lineIndex * lineHeight - input.clientHeight / 2);
+    if (gutter.current) gutter.current.scrollTop = input.scrollTop;
+    if (highlighting.current) highlighting.current.scrollTop = input.scrollTop;
+  }
 
   function syncScroll(event: UIEvent<HTMLTextAreaElement>) {
     const { scrollTop, scrollLeft } = event.currentTarget;
@@ -85,6 +99,7 @@ export function MarkdownEditor({
             ))}
           </pre>
           <textarea
+            ref={textarea}
             aria-labelledby="playground-markdown-label"
             aria-invalid={issues.length > 0}
             aria-describedby={issues.length ? 'playground-errors' : undefined}
@@ -104,7 +119,9 @@ export function MarkdownEditor({
         <ul className="playground-errors" id="playground-errors" aria-live="polite">
           {issues.map(({ line, column, code, message }) => (
             <li key={`${line}:${column}:${code}`}>
-              Dòng {line}, cột {column} · {message}
+              <button type="button" onClick={() => focusIssue(line, column)}>
+                Dòng {line}, cột {column} · {message}
+              </button>
             </li>
           ))}
         </ul>

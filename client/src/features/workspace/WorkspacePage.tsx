@@ -1,10 +1,23 @@
 import { useId, useRef, useState } from 'react';
-import type { FormEvent, ToggleEvent } from 'react';
+import type { FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { Brand } from '../../app/Brand';
 import { Icon } from '../../app/Icon';
 import { ShareRoadmapDialog } from '../../components/ShareRoadmapDialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../components/ui/DropdownMenu';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '../../components/ui/Select';
 import { WorkspaceShell } from '../../components/WorkspaceShell';
 import type { WorkspaceAccount } from '../../components/WorkspaceSidebar';
 import { ApiError } from '../../lib/api';
@@ -30,39 +43,10 @@ function RoadmapCard({
   onDelete: (roadmap: RoadmapItem) => void;
   isDeleting: boolean;
 }) {
-  const menuId = useId();
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-
-  function handleMenuToggle(event: ToggleEvent<HTMLDivElement>) {
-    const isOpen = event.newState === 'open';
-    setMenuOpen(isOpen);
-    if (!isOpen || typeof CSS === 'undefined' || CSS.supports('position-area: block-end')) return;
-
-    const trigger = triggerRef.current;
-    const menu = menuRef.current;
-    if (!trigger || !menu) return;
-
-    const triggerRect = trigger.getBoundingClientRect();
-    const menuRect = menu.getBoundingClientRect();
-    const gap = 4;
-    const fitsBelow = triggerRect.bottom + gap + menuRect.height <= window.innerHeight - 8;
-    const top = fitsBelow
-      ? triggerRect.bottom + gap
-      : Math.max(8, triggerRect.top - gap - menuRect.height);
-    const left = Math.max(
-      8,
-      Math.min(triggerRect.right - menuRect.width, window.innerWidth - menuRect.width - 8),
-    );
-    menu.style.top = `${top}px`;
-    menu.style.left = `${left}px`;
-  }
-
   return (
     <li className="roadmap-card">
       <div className="roadmap-thumbnail">
-        <span className="step-count">{roadmap.steps.length} bước</span>
+        <span className="step-count">{roadmap.nodeCount} bước</span>
         <ol>
           {roadmap.steps.slice(0, 3).map((step, index) => (
             <li key={`${roadmap.id}-step-${index}`} title={step}>
@@ -70,7 +54,8 @@ function RoadmapCard({
             </li>
           ))}
         </ol>
-        {roadmap.steps.length > 3 && <small>+{roadmap.steps.length - 3} bước khác</small>}
+        {roadmap.nodeCount > 3 && <small>+{roadmap.nodeCount - 3} bước khác</small>}
+        {roadmap.nodeCount === 0 && <small>Chưa có bước nào</small>}
       </div>
       <div className="roadmap-details">
         <div className="roadmap-title-row">
@@ -83,56 +68,32 @@ function RoadmapCard({
               {roadmap.title}
             </Link>
           </h2>
-          <button
-            ref={triggerRef}
-            type="button"
-            className="roadmap-menu-trigger"
-            popoverTarget={menuId}
-            aria-label={`Tùy chọn cho ${roadmap.title}`}
-            aria-expanded={menuOpen}
-            aria-controls={menuId}
-          >
-            <Icon name="moreVertical" />
-          </button>
-          <div
-            ref={menuRef}
-            id={menuId}
-            popover="auto"
-            className="roadmap-menu"
-            onToggle={handleMenuToggle}
-          >
-            <button
-              type="button"
-              className="roadmap-menu-item"
-              onClick={() => {
-                menuRef.current?.hidePopover();
-                onOpenDetail(roadmap);
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="roadmap-menu-trigger"
+                aria-label={`Tùy chọn cho ${roadmap.title}`}
+              >
+                <Icon name="moreVertical" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              onCloseAutoFocus={(event) => {
+                if (document.querySelector('dialog[open]')) event.preventDefault();
               }}
             >
-              Chi tiết
-            </button>
-            <button
-              type="button"
-              className="roadmap-menu-item"
-              onClick={() => {
-                menuRef.current?.hidePopover();
-                onShare(roadmap);
-              }}
-            >
-              Chia sẻ
-            </button>
-            <button
-              type="button"
-              className="roadmap-menu-item danger"
-              disabled={isDeleting}
-              onClick={() => {
-                menuRef.current?.hidePopover();
-                onDelete(roadmap);
-              }}
-            >
-              Xóa
-            </button>
-          </div>
+              <DropdownMenuItem onSelect={() => onOpenDetail(roadmap)}>Chi tiết</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onShare(roadmap)}>Chia sẻ</DropdownMenuItem>
+              <DropdownMenuItem
+                className="danger"
+                disabled={isDeleting}
+                onSelect={() => onDelete(roadmap)}
+              >
+                Xóa
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
         <div className="roadmap-meta">
           <time dateTime={roadmap.updatedAt}>
@@ -255,17 +216,63 @@ function Workspace({ account }: { account: WorkspaceAccount }) {
         </button>
       </div>
       <div className="workspace-toolbar">
-        <span>{roadmaps.length} roadmap</span>
+        <span>
+          {roadmapsQuery.isPending
+            ? 'Đang tải…'
+            : roadmapsQuery.isError && !roadmapsQuery.data
+              ? 'Chưa tải được danh sách'
+              : `${roadmaps.length} roadmap`}
+        </span>
         <label>
           Sắp xếp
-          <select value={sort} onChange={(event) => setSort(event.currentTarget.value)}>
-            <option value="recent">Cập nhật gần nhất</option>
-            <option value="oldest">Cũ nhất</option>
-            <option value="name">Tên A-Z</option>
-          </select>
+          <Select value={sort} onValueChange={setSort} disabled={!roadmapsQuery.data}>
+            <SelectTrigger aria-label="Sắp xếp">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="recent">Cập nhật gần nhất</SelectItem>
+              <SelectItem value="oldest">Cũ nhất</SelectItem>
+              <SelectItem value="name">Tên A-Z</SelectItem>
+            </SelectContent>
+          </Select>
         </label>
       </div>
-      <ul className="roadmap-grid" aria-label="Danh sách roadmap">
+      {roadmapsQuery.isPending && (
+        <p className="workspace-list-state" role="status">
+          Đang tải roadmap…
+        </p>
+      )}
+      {roadmapsQuery.isError && (
+        <div className="workspace-list-state" role="alert">
+          <p>
+            {roadmapsQuery.data
+              ? 'Chưa thể cập nhật danh sách. Đang hiển thị dữ liệu đã tải trước đó.'
+              : 'Không thể tải danh sách roadmap. Vui lòng thử lại.'}
+          </p>
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={roadmapsQuery.isFetching}
+            onClick={() => void roadmapsQuery.refetch()}
+          >
+            {roadmapsQuery.isFetching ? 'Đang tải…' : 'Thử lại'}
+          </button>
+        </div>
+      )}
+      {roadmapsQuery.isSuccess && roadmaps.length === 0 && (
+        <div className="workspace-list-state">
+          <h2>Bạn chưa có roadmap nào</h2>
+          <p>Chọn Tạo roadmap để bắt đầu hoặc tạo từ Markdown trong Playground.</p>
+          <Link className="secondary-button" to="/playground">
+            Mở Playground
+          </Link>
+        </div>
+      )}
+      <ul
+        className="roadmap-grid"
+        aria-label="Danh sách roadmap"
+        aria-busy={roadmapsQuery.isPending}
+      >
         {roadmaps.map((roadmap) => (
           <RoadmapCard
             key={roadmap.id}
